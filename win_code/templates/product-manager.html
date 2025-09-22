@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gerenciamento do Produto - Win Code</title>
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='css/globals.css') }}"
+    />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='css/product-manager.css') }}"
+    />
+  </head>
+  <body>
+    <header>
+      <nav id="navbar">
+        <div class="nav-logo">
+          <a href="{{ url_for('index') }}"
+            ><img
+              src="{{ url_for('static', filename='images/logo.svg') }}"
+              alt="Logo Win Code"
+          /></a>
+        </div>
+        <ul class="nav-links">
+          <li><a href="{{ url_for('index') }}">INÍCIO</a></li>
+          <li><a href="services.html">SERVIÇOS</a></li>
+          <li><a href="#FaleConosco">FALE CONOSCO</a></li>
+
+          {% if request.cookies.get('access_token') %}
+          <!-- Usuário logado → mostrar Logout -->
+          <li id="logout-button" style="cursor: pointer">
+            <a href="{{ url_for('logout') }}" title="Sair">
+              <i class="fas fa-sign-out-alt"></i> Sair
+            </a>
+          </li>
+          {% else %}
+          <!-- Usuário deslogado → mostrar Login -->
+          <li id="login-button" style="cursor: pointer">
+            <a href="{{ url_for('login_page') }}" title="Login">
+              <i class="fas fa-user"></i> Login
+            </a>
+          </li>
+          {% endif %}
+        </ul>
+      </nav>
+      <nav id="navbar-secondary">
+        <div class="nav-logo">
+          <a href="{{ url_for('index') }}">
+            <img
+              src="{{ url_for('static', filename='images/logo.svg') }}"
+              alt="Logo Win Code"
+            />
+          </a>
+        </div>
+        <ul class="nav-links">
+          <li><a href="{{ url_for('index') }}">INÍCIO</a></li>
+          <li><a href="services.html">SERVIÇOS</a></li>
+          <li><a href="#FaleConosco">FALE CONOSCO</a></li>
+
+          {% if request.cookies.get('access_token') %}
+          <!-- Usuário logado → Logout -->
+          <li id="logout-button-secondary" style="cursor: pointer">
+            <a href="{{ url_for('logout') }}" title="Sair">
+              <i class="fas fa-sign-out-alt"></i> Sair
+            </a>
+          </li>
+          {% else %}
+          <!-- Usuário deslogado → Login -->
+          <li id="login-button-secondary" style="cursor: pointer">
+            <a href="{{ url_for('login_page') }}" title="Login">
+              <i class="fas fa-user"></i> Login
+            </a>
+          </li>
+          {% endif %}
+        </ul>
+      </nav>
+    </header>
+
+    <main class="container">
+      <!-- Estado NÃO ativo -->
+      <section id="state-noactive" class="state hidden">
+        <h2>Obrigado pela sua compra!</h2>
+        <p>
+          Seu produto será hospedado e ativado em até
+          <strong>1 dia útil</strong>.
+        </p>
+        <p>
+          Informações adicionais serão exibidas aqui e enviadas para seu e-mail
+          logo após o ligamento da hospedagem.
+        </p>
+      </section>
+
+      <!-- Estado ATIVO -->
+      <section id="state-active" class="state hidden">
+        <h2>Hospedagem concluída!</h2>
+        <p>Seu site já está disponível. Utilize as informações abaixo:</p>
+
+        <div class="server-info">
+          <div class="info-block">
+            <h3>IP do Servidor</h3>
+            <p id="server-ip">Carregando...</p>
+          </div>
+          <div class="info-block">
+            <h3>DNS Primário</h3>
+            <p id="server-dns1">Carregando...</p>
+          </div>
+          <div class="info-block">
+            <h3>DNS Secundário</h3>
+            <p id="server-dns2">Carregando...</p>
+          </div>
+        </div>
+
+        <div class="tutorial">
+          <h3>Tutorial para configurar domínio</h3>
+          <p>
+            1. Acesse o site
+            <a href="https://registro.br" target="_blank">registro.br</a>.<br />
+            2. Crie uma conta própria e escolha/compre o domínio desejado.<br />
+            3. Após a compra, vá até o seu perfil no Registro.br.<br />
+            4. Selecione o domínio adquirido.<br />
+            5. Preencha os campos de configuração com o <strong>IP</strong> e os
+            <strong>DNS</strong> listados acima.<br />
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>© 2024 Win Code. Todos os direitos reservados.</p>
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/product-manager.js') }}"></script>
+  </body>
+</html>

@@ -68,6 +68,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (registerForm) {
     registerForm.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const full_name = document.getElementById("register-fullname").value;
       const email = document.getElementById("register-email").value;
       const password = document.getElementById("register-password").value;
       const message = document.getElementById("register-message");
@@ -76,7 +77,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const res = await fetch("/api/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ full_name, email, password }),
         });
         const data = await res.json();
         if (res.ok) {

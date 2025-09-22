@@ -1,25 +1,29 @@
 console.log("product-status.js: Script carregado");
 
-// Função principal para carregar status do produto
+// --- FUNÇÃO PRINCIPAL: CARREGA STATUS DO PRODUTO ---
 async function loadProductStatus() {
   console.log("loadProductStatus: Iniciando execução");
+
+  const pathname = window.location.pathname;
+
+  // Se estiver na página buy_product1.html, configurar o botão diretamente
+  if (pathname.includes("buy_product1.html")) {
+    console.log(
+      "Página buy_product1.html detectada, configurando botão diretamente"
+    );
+    showBuyButton();
+    return;
+  }
 
   const circle = document.getElementById("status-circle");
   const text = document.getElementById("status-text");
 
   if (!circle || !text) {
-    console.error("loadProductStatus: Elementos DOM não encontrados", {
-      circle,
-      text,
-    });
+    console.error("Elementos DOM não encontrados", { circle, text });
     return;
   }
-  console.log("loadProductStatus: Elementos DOM encontrados");
 
   try {
-    console.log(
-      "loadProductStatus: Fazendo requisição para /api/check_product/sitepersonalizado"
-    );
     const response = await fetch("/api/check_product/sitepersonalizado", {
       method: "GET",
       credentials: "include",
@@ -29,88 +33,119 @@ async function loadProductStatus() {
       },
     });
 
-    console.log("loadProductStatus: Resposta recebida", {
-      status: response.status,
-    });
-
     if (!response.ok) {
       circle.style.backgroundColor = "gray";
       text.textContent =
         response.status === 401 ? "Não autenticado" : "Erro ao carregar";
-      removeBuyButton();
+      removeActionButton();
       return;
     }
 
     const data = await response.json();
-    console.log("loadProductStatus: Dados recebidos", data);
     const isActive = data.sitepersonalizado_is_active;
 
     if (isActive === true) {
-      console.log("loadProductStatus: Produto ativo");
       circle.style.backgroundColor = "green";
       text.textContent = "Ativo";
-      removeBuyButton();
+      showPanelButton(); // <- Novo botão para acessar o painel
     } else {
-      console.log("loadProductStatus: Produto não ativo");
       circle.style.backgroundColor = "red";
       text.textContent = "Não ativado";
-      showBuyButton(); // Cria botão somente aqui, após confirmação
+      showBuyButton();
     }
   } catch (err) {
-    console.error("loadProductStatus: Erro na execução", err);
+    console.error("Erro na execução", err);
     circle.style.backgroundColor = "gray";
     text.textContent = "Erro ao carregar";
-    removeBuyButton();
+    removeActionButton();
   }
 }
 
-// Função para criar o botão de compra dinamicamente
-async function showBuyButton() {
-  if (document.getElementById("buy-product-btn")) return;
+// --- BOTÃO DE COMPRA ---
+function showBuyButton() {
+  createOrUpdateButton("Finalizar Compra", async (event) => {
+    const btn = event.currentTarget;
 
-  const footer = document.querySelector("footer");
-  if (!footer) return;
+    // --- efeito visual de clique ---
+    btn.style.filter = "brightness(70%)"; // escurece o botão
+    setTimeout(() => {
+      btn.style.filter = "brightness(100%)"; // volta ao normal
+    }, 2000); // 2 segundos de efeito
 
-  const container = document.createElement("div");
-  container.id = "buy-product-container";
-  container.style.textAlign = "center";
-  container.style.margin = "2rem auto";
-
-  const btn = document.createElement("button");
-  btn.id = "buy-product-btn";
-  btn.className = "cta-button";
-  btn.textContent = "Comprar Produto";
-
-  btn.addEventListener("click", async () => {
+    // --- chama o checkout normalmente ---
     try {
-      const res = await fetch("/api/create_checkout", {
+      const response = await fetch("/api/create_checkout", {
         method: "POST",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project_name: "Site Personalizado",
+          domain: window.location.hostname,
+        }),
       });
-      const data = await res.json();
+
+      const data = await response.json();
       if (data.url) {
-        window.location.href = data.url; // redireciona para checkout Stripe
+        window.location.href = data.url;
       } else {
-        alert("Erro ao iniciar pagamento");
+        alert("Erro ao iniciar o pagamento: " + (data.error || "Desconhecido"));
       }
     } catch (err) {
-      console.error("Erro checkout:", err);
+      console.error("Erro ao criar sessão de checkout", err);
+      alert("Falha ao iniciar o pagamento.");
     }
   });
-
-  container.appendChild(btn);
-  footer.parentNode.insertBefore(container, footer);
 }
 
-// Função para remover o botão (se já existir)
-function removeBuyButton() {
-  const btn = document.getElementById("buy-product-container");
-  if (btn) btn.remove();
+// --- BOTÃO DO PAINEL ---
+function showPanelButton() {
+  createOrUpdateButton("Acessar Painel", () => {
+    console.log("Redirecionando para /product-manager");
+    window.location.href = "/product-manager";
+  });
 }
 
-// Executa quando o DOM estiver pronto
+// --- FUNÇÃO GENÉRICA PARA CRIAR/ATUALIZAR BOTÕES ---
+function createOrUpdateButton(label, onClick) {
+  let container = document.getElementById("buy-product-container");
+  let btn = document.getElementById("buy-product-btn");
+
+  if (!container) {
+    const footer = document.querySelector("footer");
+    if (!footer) {
+      console.error("Footer não encontrado");
+      return;
+    }
+    container = document.createElement("div");
+    container.id = "buy-product-container";
+    container.style.textAlign = "center";
+    container.style.margin = "2rem auto";
+    footer.parentNode.insertBefore(container, footer);
+  }
+
+  if (!btn) {
+    btn = document.createElement("button");
+    btn.id = "buy-product-btn";
+    btn.className = "cta-button";
+    container.appendChild(btn);
+  }
+
+  // Resetar listeners
+  btn.replaceWith(btn.cloneNode(true));
+  btn = document.getElementById("buy-product-btn");
+
+  // Configurar
+  btn.textContent = label;
+  btn.addEventListener("click", onClick);
+}
+
+// --- REMOVER BOTÃO ---
+function removeActionButton() {
+  const container = document.getElementById("buy-product-container");
+  if (container) container.remove();
+}
+
+// --- EXECUÇÃO QUANDO DOM PRONTO ---
 document.addEventListener("DOMContentLoaded", () => {
-  console.log("DOMContentLoaded: Evento disparado, chamando loadProductStatus");
+  console.log("DOMContentLoaded: chamando loadProductStatus");
   loadProductStatus();
 });

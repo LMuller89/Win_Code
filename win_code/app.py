@@ -121,9 +121,27 @@ handler = RotatingFileHandler('app.log', maxBytes=10000, backupCount=3)
 handler.setLevel(logging.INFO)
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
+handler.closeOnFork = True  # Garante que o handler seja fechado em forks
 app.logger.addHandler(handler)
 app.logger.addFilter(SensitiveDataFilter())
 app.logger.setLevel(logging.INFO)
+
+# --- DECORATOR PARA LOGIN ---
+def login_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        token = request.cookies.get('access_token')
+        if not token:
+            return redirect('/login.html')
+        try:
+            user_response = supabase.auth.get_user(token)
+            if not user_response.user:
+                return redirect('/login.html')
+        except Exception as e:
+            app.logger.error(f"Erro ao verificar login: {e}")
+            return redirect('/login.html')
+        return f(*args, **kwargs)
+    return decorated_function
 
 # --- DECORATOR PARA ACESSO AO PRODUTO ---
 def product_access_required(product_name: str):
@@ -156,41 +174,85 @@ def product_access_required(product_name: str):
 # --- API para criar sessão de checkout ---
 @app.route("/api/create_checkout", methods=["POST"])
 def create_checkout():
-    token = request.cookies.get("access_token")
-    if not token:
+    access_token = request.cookies.get('access_token')
+    user_id = request.cookies.get('user_id')
+    if not access_token or not user_id:
         return jsonify({"error": "Não autenticado"}), 401
 
-    try:
-        user_response = supabase.auth.get_user(token)
-        user = user_response.user
-        if not user:
-            return jsonify({"error": "Usuário inválido"}), 401
+    # Lê project_name e domain do body
+    data = request.json
+    project_name = data.get('project_name')
+    domain = data.get('domain')
+    if not project_name or not domain:
+        return jsonify({"error": "project_name e domain são obrigatórios"}), 400
 
-        # Criar sessão Stripe Checkout
+    try:
+        user_response = supabase.auth.get_user(access_token)
+        user = user_response.user
+        if user.id != user_id:
+            raise ValueError("IDs de usuário não coincidem")
+    except Exception as e:
+        app.logger.info(f"Access token inválido para user_id {user_id}, tentando refresh")
+        profile_resp = supabase.table('profiles').select('refresh_token').eq('id', user_id).execute()
+        profile_data = profile_resp.data
+        if not profile_data or not profile_data[0].get('refresh_token'):
+            return jsonify({'error': 'Não autenticado'}), 401
+
+        refresh_token = profile_data[0]['refresh_token']
+        try:
+            new_session = supabase.auth.refresh_session(refresh_token)
+            if new_session.user.id != user_id:
+                raise ValueError("IDs de usuário não coincidem após refresh")
+
+            # Usa supabase_admin para atualizar refresh_token
+            supabase_admin.table('profiles').update({'refresh_token': new_session.session.refresh_token}).eq('id', user_id).execute()
+
+            resp = make_response()
+            is_secure = not app.debug
+            resp.set_cookie(
+                'access_token',
+                new_session.session.access_token,
+                httponly=True,
+                secure=is_secure,
+                samesite='Lax',
+                max_age=60 * 60
+            )
+            user = new_session.user
+        except Exception as refresh_e:
+            app.logger.error(f"Falha no refresh para user_id {user_id}: {refresh_e}")
+            resp = make_response(jsonify({'error': 'Sessão expirada'}), 401)
+            is_secure = not app.debug
+            resp.delete_cookie('access_token', path='/', samesite='Lax', secure=is_secure)
+            resp.delete_cookie('user_id', path='/', samesite='Lax', secure=is_secure)
+            return resp
+
+    # Cria sessão Stripe
+    try:
         session = stripe.checkout.Session.create(
             mode="payment",
             line_items=[{
                 "price_data": {
                     "currency": "brl",
                     "product_data": {"name": "Site Personalizado"},
-                    "unit_amount": 0,
+                    "unit_amount": 0,  # R$100,00 = 10000
                 },
                 "quantity": 1,
             }],
-            metadata={"supabase_user_id": user.id},
+            metadata={
+                "supabase_user_id": user.id,
+                "project_name": project_name,
+                "domain": domain
+            },
             success_url="http://localhost:5000/success?session_id={CHECKOUT_SESSION_ID}",
             cancel_url="http://localhost:5000/cancel",
-            # Omita payment_method_types ou defina como [] para no-cost
         )
-
-        return jsonify({"url": session.url})
+        resp = make_response(jsonify({"url": session.url}))
+        return resp
 
     except Exception as e:
         app.logger.error(f"Erro ao criar checkout: {e}")
         return jsonify({"error": "Falha ao criar checkout"}), 500
 
-
-# --- Webhook Stripe ---
 @app.route("/webhook/stripe", methods=["POST"])
 def stripe_webhook():
     payload = request.data
@@ -204,33 +266,27 @@ def stripe_webhook():
         app.logger.error(f"Assinatura inválida no webhook: {e}")
         return "Assinatura inválida", 400
 
-    app.logger.info(f"Evento recebido: {event}")
-
     if event["type"] == "checkout.session.completed":
         session = event["data"]["object"]
-        app.logger.info(f"Checkout session: {session}")
-
         user_id = session.get("metadata", {}).get("supabase_user_id")
-        app.logger.info(f"user_id extraído: {user_id}")
 
         if not user_id:
             app.logger.error("Webhook não recebeu supabase_user_id no metadata.")
             return "No user_id", 400
 
-        if not supabase_admin:
-            app.logger.error("supabase_admin não definido. Não é possível atualizar a tabela.")
-            return "Admin client unavailable", 500
-
         try:
-            # CHAMANDO A FUNÇÃO RPC CORRETA
             result = supabase_admin.rpc(
                 "admin_set_sitepersonalizado_is_active",
                 {"p_user_id": user_id, "p_is_active": True}
             ).execute()
             app.logger.info(f"Produto ativado para usuário {user_id}. Resultado: {result}")
+            return "Webhook processado", 200
         except Exception as e:
             app.logger.error(f"Erro ao atualizar Supabase via RPC: {e}")
             return "Erro interno", 500
+
+    return "Evento não tratado", 200
+
 
 # --- ROTAS PÚBLICAS ---
 @app.route('/')
@@ -266,12 +322,60 @@ def success():
 def cancel():
     return render_template("cancel.html")
 
+# --- ROTAS PROTEGIDAS COM O LOGIN ---
 
-# --- ROTAS PROTEGIDAS ---
+@app.route('/buy_product1')
+@app.route('/buy_product1.html')
+@login_required
+def buy_product1():
+    return render_template('buy_product1.html')
+
+
+# --- ROTAS PROTEGIDAS COM ACESSO AO PRODUTO ---
 @app.route('/sitepersonalizado')
 @app.route('/sitepersonalizado.html')
 def sitepersonalizado():
     return render_template('sitepersonalizado.html')
+
+@app.route("/product-manager")
+@product_access_required("sitepersonalizado")
+def product_manager(user):
+    return render_template("product-manager.html")
+
+@app.route("/api/product/manager")
+def api_product_manager():
+    token = request.cookies.get("access_token")
+    if not token:
+        return jsonify({"error": "Não autenticado"}), 401
+
+    try:
+        user_response = supabase.auth.get_user(token)
+        user = user_response.user
+
+        profile = (
+            supabase.table("profiles")
+            .select("product_hosted, server_ip, dns_primary, dns_secondary")
+            .eq("id", user.id)
+            .single()
+            .execute()
+        )
+
+        data = profile.data or {}
+
+        # 🔥 Garantindo o comportamento correto
+        if not data.get("product_hosted", False):
+            return jsonify({"status": "noactive"}), 200
+
+        return jsonify({
+            "status": "active",
+            "ip": data.get("server_ip", "N/A"),
+            "dns1": data.get("dns_primary", "N/A"),
+            "dns2": data.get("dns_secondary", "N/A"),
+        })
+
+    except Exception as e:
+        app.logger.error(f"Erro ao buscar dados do product-manager: {e}")
+        return jsonify({"error": "Falha interna"}), 500
 
 # --- API AUTH ---
 @app.route('/api/login', methods=['POST'])
@@ -283,17 +387,29 @@ def api_login():
         return jsonify({'error': 'Email e senha obrigatórios'}), 400
     try:
         session_data = supabase.auth.sign_in_with_password({'email': email, 'password': password})
+        # Usa supabase_admin para atualizar refresh_token
+        supabase_admin.table('profiles').update({
+            'refresh_token': session_data.session.refresh_token
+        }).eq('id', session_data.session.user.id).execute()
+        
         resp = make_response(jsonify({'message': 'Login OK'}))
         is_secure = not app.debug
         resp.set_cookie(
             'access_token',
             session_data.session.access_token,
             httponly=True,
-            secure=not app.debug,  # True em produção HTTPS
+            secure=is_secure,
             samesite='Lax',
-            max_age=30*24*60*60  # cookie válido por 30 dias
+            max_age=60 * 60  # 1 hora para access_token
         )
-
+        resp.set_cookie(
+            'user_id',
+            session_data.session.user.id,
+            httponly=True,
+            secure=is_secure,
+            samesite='Lax',
+            max_age=30 * 24 * 60 * 60  # 30 dias para user_id
+        )
         return resp
     except Exception as e:
         app.logger.warning(f"Falha login {email}: {e}")
@@ -303,26 +419,30 @@ def api_login():
 @limiter.limit("10 per hour")
 def api_register():
     data = request.json
-    email, password = data.get('email'), data.get('password')
-    if not email or not password or len(password) < 8:
-        return jsonify({'error': 'Email e senha (mínimo 8 chars) obrigatórios'}), 400
+    full_name = data.get('full_name')
+    email = data.get('email')
+    password = data.get('password')
+
+    if not full_name or not email or not password or len(password) < 8:
+        return jsonify({'error': 'Nome, email e senha (mínimo 8 chars) obrigatórios'}), 400
+
     try:
+        # 1) Cria usuário no Auth
         user_response = supabase.auth.sign_up({'email': email, 'password': password})
         if not user_response or not getattr(user_response, 'user', None):
             app.logger.error(f"Falha ao criar usuário no Supabase: {user_response}")
             return jsonify({'error': 'Falha ao criar usuário'}), 400
 
         user = user_response.user
-        # Cria perfil padrão com produtos inativos
-        profile_result = supabase.table('profiles').insert({
-            'id': user.id,
-            'sitepersonalizado_is_active': False
-        }).execute()
 
-        # Verifica se inserção deu certo
-        if profile_result.get('status_code', 200) >= 400:
-            app.logger.error(f"Falha ao criar perfil: {profile_result}")
-            return jsonify({'error': 'Falha ao criar perfil'}), 500
+        # 2) Cria perfil usando supabase_admin
+        supabase_admin.table('profiles').upsert({
+            'id': user.id,
+            'full_name': full_name,
+            'email': email,
+            'sitepersonalizado_is_active': False,
+            'refresh_token': ''  # Inicializa vazio
+        }, on_conflict='id').execute()
 
         return jsonify({'message': 'Registro OK. Verifique seu email.'}), 201
 
@@ -330,28 +450,65 @@ def api_register():
         app.logger.exception(f"Erro registro {email}: {e}")
         return jsonify({'error': 'Erro no registro'}), 500
 
-
 # --- API CHECK PRODUCT ---
 @app.route('/api/check_product/<product_name>', methods=['GET'])
 def check_product(product_name):
-    token = request.cookies.get('access_token')
-    if not token:
+    access_token = request.cookies.get('access_token')
+    user_id = request.cookies.get('user_id')
+    if not access_token or not user_id:
         return jsonify({'error': 'Não autenticado'}), 401
+
     try:
-        user_response = supabase.auth.get_user(token)
+        user_response = supabase.auth.get_user(access_token)
         user = user_response.user
-        profile_column = f"{product_name}_is_active"
-        profile_resp = supabase.table('profiles').select(profile_column).eq('id', user.id).execute()
-        profile_data = profile_resp.data
-
-        if not profile_data or not profile_data[0].get(profile_column, False):
-            return jsonify({profile_column: False})
-
-        return jsonify({profile_column: profile_data[0][profile_column]})
-
+        if user.id != user_id:
+            raise ValueError("IDs de usuário não coincidem")
     except Exception as e:
-        app.logger.error(f"Erro check_product {product_name}: {e}")
-        return jsonify({'error': 'Falha ao consultar produto'}), 500
+        app.logger.info(f"Access token inválido para user_id {user_id}, tentando refresh")
+        # Busca refresh_token do DB
+        profile_resp = supabase.table('profiles').select('refresh_token').eq('id', user_id).execute()
+        profile_data = profile_resp.data
+        if not profile_data or not profile_data[0].get('refresh_token'):
+            return jsonify({'error': 'Não autenticado'}), 401
+
+        refresh_token = profile_data[0]['refresh_token']
+        try:
+            new_session = supabase.auth.refresh_session(refresh_token)
+            if new_session.user.id != user_id:
+                raise ValueError("IDs de usuário não coincidem após refresh")
+
+            # Usa supabase_admin para atualizar refresh_token
+            supabase_admin.table('profiles').update({'refresh_token': new_session.session.refresh_token}).eq('id', user_id).execute()
+
+            resp = make_response()
+            is_secure = not app.debug
+            resp.set_cookie(
+                'access_token',
+                new_session.session.access_token,
+                httponly=True,
+                secure=is_secure,
+                samesite='Lax',
+                max_age=60 * 60
+            )
+            user = new_session.user
+        except Exception as refresh_e:
+            app.logger.error(f"Falha no refresh para user_id {user_id}: {refresh_e}")
+            resp = make_response(jsonify({'error': 'Sessão expirada'}), 401)
+            is_secure = not app.debug
+            resp.delete_cookie('access_token', path='/', samesite='Lax', secure=is_secure)
+            resp.delete_cookie('user_id', path='/', samesite='Lax', secure=is_secure)
+            return resp
+
+    # Usuário autenticado, consulta o status do produto
+    profile_column = f"{product_name}_is_active"
+    profile_resp = supabase.table('profiles').select(profile_column).eq('id', user.id).execute()
+    profile_data = profile_resp.data
+    if not profile_data:
+        return jsonify({profile_column: False})
+
+    is_active = profile_data[0].get(profile_column, False)
+    resp = make_response(jsonify({profile_column: is_active}))
+    return resp
 
 # --- API ADMIN (ativação) ---
 @app.route('/admin/activate_sitepersonalizado/<uuid:user_id>', methods=['POST'])
@@ -374,13 +531,15 @@ def admin_activate_sitepersonalizado(user_id):
 
 
 # --- LOGOUT ---
-@app.route('/logout')
+@app.route('/logout', methods=['GET', 'POST'])
 def logout():
     resp = make_response(redirect('/home'))
     is_secure = not app.debug
-    # cookie deve ser removido do path '/' para afetar todas rotas
     resp.delete_cookie('access_token', path='/', samesite='Lax', secure=is_secure)
+    resp.delete_cookie('user_id', path='/', samesite='Lax', secure=is_secure)
     return resp
+
+
 
 
 # --- ERROS ---

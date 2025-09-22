@@ -147,6 +147,14 @@
   margin-left: 0.5rem;
 }
 
+/* Centralizar Fale Conosco */
+.contact-us .container {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
 /* Responsividade específica (ex: slide-content) */
 @media (max-width: 768px) {
   .slide-content h1 {

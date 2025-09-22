@@ -37,20 +37,53 @@
           <li><a href="{{ url_for('index') }}">INÍCIO</a></li>
           <li><a href="services.html">SERVIÇOS</a></li>
           <li><a href="#FaleConosco">FALE CONOSCO</a></li>
+
+          {% if request.cookies.get('access_token') %}
+          <!-- Usuário logado → mostrar Logout -->
+          <li id="logout-button" style="cursor: pointer">
+            <a href="{{ url_for('logout') }}" title="Sair">
+              <i class="fas fa-sign-out-alt"></i> Sair
+            </a>
+          </li>
+          {% else %}
+          <!-- Usuário deslogado → mostrar Login -->
+          <li id="login-button" style="cursor: pointer">
+            <a href="{{ url_for('login_page') }}" title="Login">
+              <i class="fas fa-user"></i> Login
+            </a>
+          </li>
+          {% endif %}
         </ul>
       </nav>
       <nav id="navbar-secondary">
         <div class="nav-logo">
-          <a href="{{ url_for('index') }}"
-            ><img
+          <a href="{{ url_for('index') }}">
+            <img
               src="{{ url_for('static', filename='images/logo.svg') }}"
               alt="Logo Win Code"
-          /></a>
+            />
+          </a>
         </div>
         <ul class="nav-links">
           <li><a href="{{ url_for('index') }}">INÍCIO</a></li>
           <li><a href="services.html">SERVIÇOS</a></li>
           <li><a href="#FaleConosco">FALE CONOSCO</a></li>
+
+          {% if request.cookies.get('access_token') %}
+          <!-- Usuário logado → Logout -->
+          <li id="logout-button-secondary" style="cursor: pointer">
+            <a href="{{ url_for('logout') }}" title="Sair">
+              <i class="fas fa-sign-out-alt"></i> Sair
+            </a>
+          </li>
+          {% else %}
+          <!-- Usuário deslogado → Login -->
+          <li id="login-button-secondary" style="cursor: pointer">
+            <a href="{{ url_for('login_page') }}" title="Login">
+              <i class="fas fa-user"></i> Login
+            </a>
+          </li>
+          {% endif %}
         </ul>
       </nav>
     </header>

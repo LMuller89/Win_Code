@@ -22,6 +22,39 @@
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     />
+    <style>
+      /* Centraliza o card */
+      .services-grid {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 40px 20px;
+      }
+
+      /* Faz o card inteiro ser clicável */
+      .service-card {
+        cursor: pointer;
+        transition: transform 0.2s, box-shadow 0.2s;
+      }
+
+      .service-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+      }
+
+      /* Remove link individual e cobre o card */
+      .service-card a.card-link {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        text-indent: -9999px;
+        overflow: hidden;
+      }
+
+      .service-card {
+        position: relative;
+      }
+    </style>
   </head>
   <body>
     <header>
@@ -36,21 +69,54 @@
         <ul class="nav-links">
           <li><a href="{{ url_for('index') }}">INÍCIO</a></li>
           <li><a href="services.html">SERVIÇOS</a></li>
-          <li><a href="index.html#FaleConosco">FALE CONOSCO</a></li>
+          <li><a href="#FaleConosco">FALE CONOSCO</a></li>
+
+          {% if request.cookies.get('access_token') %}
+          <!-- Usuário logado → mostrar Logout -->
+          <li id="logout-button" style="cursor: pointer">
+            <a href="{{ url_for('logout') }}" title="Sair">
+              <i class="fas fa-sign-out-alt"></i> Sair
+            </a>
+          </li>
+          {% else %}
+          <!-- Usuário deslogado → mostrar Login -->
+          <li id="login-button" style="cursor: pointer">
+            <a href="{{ url_for('login_page') }}" title="Login">
+              <i class="fas fa-user"></i> Login
+            </a>
+          </li>
+          {% endif %}
         </ul>
       </nav>
       <nav id="navbar-secondary">
         <div class="nav-logo">
-          <a href="{{ url_for('index') }}"
-            ><img
+          <a href="{{ url_for('index') }}">
+            <img
               src="{{ url_for('static', filename='images/logo.svg') }}"
               alt="Logo Win Code"
-          /></a>
+            />
+          </a>
         </div>
         <ul class="nav-links">
           <li><a href="{{ url_for('index') }}">INÍCIO</a></li>
           <li><a href="services.html">SERVIÇOS</a></li>
-          <li><a href="index.html#FaleConosco">FALE CONOSCO</a></li>
+          <li><a href="#FaleConosco">FALE CONOSCO</a></li>
+
+          {% if request.cookies.get('access_token') %}
+          <!-- Usuário logado → Logout -->
+          <li id="logout-button-secondary" style="cursor: pointer">
+            <a href="{{ url_for('logout') }}" title="Sair">
+              <i class="fas fa-sign-out-alt"></i> Sair
+            </a>
+          </li>
+          {% else %}
+          <!-- Usuário deslogado → Login -->
+          <li id="login-button-secondary" style="cursor: pointer">
+            <a href="{{ url_for('login_page') }}" title="Login">
+              <i class="fas fa-user"></i> Login
+            </a>
+          </li>
+          {% endif %}
         </ul>
       </nav>
     </header>
@@ -67,7 +133,10 @@
       </section>
 
       <section class="services-grid">
-        <div class="service-card">
+        <div
+          class="service-card"
+          onclick="window.location.href='sitepersonalizado.html'"
+        >
           <div class="service-icon">
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -94,87 +163,6 @@
             a sua marca e engajam seu público.
           </p>
           <a href="sitepersonalizado.html" class="card-link">Saiba Mais</a>
-        </div>
-
-        <div class="service-card">
-          <div class="service-icon">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="48"
-              height="48"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-              <path d="M12 18h.01" />
-            </svg>
-          </div>
-          <h3>Aplicativos Móveis</h3>
-          <p>
-            Desenvolvemos aplicativos nativos e híbridos para iOS e Android,
-            focados em performance e usabilidade.
-          </p>
-          <a href="#" class="card-link">Saiba Mais</a>
-        </div>
-
-        <div class="service-card">
-          <div class="service-icon">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="48"
-              height="48"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M12 20V10" />
-              <path d="M18 20V4" />
-              <path d="M6 20V16" />
-            </svg>
-          </div>
-          <h3>Sistemas Web</h3>
-          <p>
-            Construímos sistemas web robustos e escaláveis, como ERPs, CRMs e
-            plataformas customizadas.
-          </p>
-          <a href="#" class="card-link">Saiba Mais</a>
-        </div>
-
-        <div class="service-card">
-          <div class="service-icon">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="48"
-              height="48"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-              <path d="M12 20h.01" />
-              <path d="M12 4h.01" />
-              <path d="M8 4h.01" />
-              <path d="M16 4h.01" />
-              <path d="M8 20h.01" />
-              <path d="M16 20h.01" />
-            </svg>
-          </div>
-          <h3>APIs e Integrações</h3>
-          <p>
-            Projetamos e implementamos APIs seguras e eficientes para conectar
-            seus sistemas e serviços.
-          </p>
-          <a href="#" class="card-link">Saiba Mais</a>
         </div>
       </section>
     </main>
